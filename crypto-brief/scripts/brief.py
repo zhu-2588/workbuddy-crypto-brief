@@ -15,7 +15,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 BJ = timezone(timedelta(hours=8))
 DAY = 86_400_000
 HOUR = 3_600_000
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 HOST = "data-api.binance.vision"
 BASE = f"https://{HOST}/api/v3/"
 ALIASES = {"比特币": "BTC", "以太坊": "ETH", "索拉纳": "SOL", "狗狗币": "DOGE",

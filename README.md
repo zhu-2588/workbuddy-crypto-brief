@@ -1,10 +1,22 @@
 # 数字货币行情简报 · WorkBuddy
 
-[下载技能包 v1.2.0](https://github.com/zhu-2588/workbuddy-crypto-brief/raw/refs/heads/main/dist/crypto-brief-1.2.0.zip) · [技能定义](crypto-brief/SKILL.md) · [上架前核对清单](#上架前核对清单)
+[下载技能包 v1.2.1](https://github.com/zhu-2588/workbuddy-crypto-brief/raw/refs/heads/main/dist/crypto-brief-1.2.1.zip) · [技能定义](crypto-brief/SKILL.md) · [上架前核对清单](#上架前核对清单)
 
 问「比特币今天的行情」，再发一句「SOL」，即可沿用同样格式查看另一个币种。问「对比 BTC、ETH 和 SOL」可得到同一张对比表，每行保留自己的报价时间和来源。
 
 单币简报先列价格、今日与过去 24 小时的涨跌幅、日内开高低和成交额，再说明价格在日内区间的位置，列出短线参考位及计算依据。仅用于数据观察，不提供交易执行、账户连接、收益承诺或个性化投资建议。
+
+## 更新 Skill 时如何选文件
+
+1. 下载本页顶部的独立技能包，避免使用 GitHub 的 Code → Download ZIP 整仓压缩包。
+2. 若上传页提示“必须包含 SKILL.md 文件”，点击“重新上传（清空）”。支持 ZIP 的页面直接选择 `crypto-brief-1.2.1.zip`。若要求选择文件夹，解压到一个空目录并选中直接包含 `SKILL.md` 的那一层。
+3. 核对文件树，共两个文件。第一层是 `SKILL.md` 和 `scripts`，没有额外的 `crypto-brief` 外层目录、测试或构建文件。
+
+```text
+SKILL.md
+scripts/
+└── brief.py
+```
 
 ## 本地试用
 
@@ -34,7 +46,7 @@ python -X utf8 crypto-brief/scripts/brief.py --check BTC
 
 ## 查不到行情时
 
-在 WorkBuddy 里说「诊断 BTC 行情接口」。确认输出开头标有 v1.2.0。诊断显示实际请求域名和耗时，依次校验报价与北京时间日线。报价请求失败时停止。每次网络操作超时设为 9 秒，超时或连接重置时最多重试一次。服务拒绝或限流时不重试。
+在 WorkBuddy 里说「诊断 BTC 行情接口」。确认输出开头标有 v1.2.1。诊断显示实际请求域名和耗时，依次校验报价与北京时间日线。报价请求失败时停止。每次网络操作超时设为 9 秒，超时或连接重置时最多重试一次。服务拒绝或限流时不重试。
 
 | 诊断结果 | 可以检查什么 |
 |---|---|
@@ -56,7 +68,7 @@ python -X utf8 crypto-brief/scripts/brief.py --check BTC
 | 24 小时成交额 | 当前平台该现货交易对的计价币成交额，单位 USDT |
 | 时间 | 报价时间转为北京时间，超出 3 分钟、跨日或超前 30 秒的报价不采用 |
 
-v1.2.0 只使用 [Binance 官方只读行情 API](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md)，域名为 `data-api.binance.vision`。报价调用 `/api/v3/ticker/24hr`，日线调用 `/api/v3/klines`，使用 `interval=1d&timeZone=8&limit=2`。新版移除了旧版的三个请求域名。单一来源不可用时不向其他服务商发送请求。报价与日线分次读取，可能有短暂时间差。币种未上市、数据不一致、地区限制、限流、网络或本机时钟异常都可能导致查询失败。每次查询最多五个币种，失败项单独提示。
+v1.2.1 只使用 [Binance 官方只读行情 API](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md)，域名为 `data-api.binance.vision`。报价调用 `/api/v3/ticker/24hr`，日线调用 `/api/v3/klines`，使用 `interval=1d&timeZone=8&limit=2`。新版移除了旧版的三个请求域名。单一来源不可用时不向其他服务商发送请求。报价与日线分次读取，可能有短暂时间差。币种未上市、数据不一致、地区限制、限流、网络或本机时钟异常都可能导致查询失败。每次查询最多五个币种，失败项单独提示。
 
 设昨日最高、最低和收盘价为 H、L 和 C。经典枢轴点 P = (H + L + C) / 3。R1 = 2P − L，S1 = 2P − H，R2 = P + (H − L)，S2 = P − (H − L)。候选位还包括今日开盘价、最高价和最低价。按现价上下分组，每侧取最近的两个不重复价位，数据不足时少列。S1 等标签说明计算公式，若现价跌到 S1 下方，S1 会显示为上方压力参考。价位只描述相对位置，无法保证价格反转或突破。
 
@@ -66,7 +78,7 @@ v1.2.0 只使用 [Binance 官方只读行情 API](https://github.com/binance/bin
 
 | 提审项目 | 可供核对的内容 |
 |---|---|
-| 名称与版本 | 数字货币行情简报 · 1.2.0 |
+| 名称与版本 | 数字货币行情简报 · 1.2.1 |
 | 简介 | 输入币种，查看带时间和来源的 USDT 现货简报。分别展示北京时间今日涨跌和滚动 24 小时变化，支持最多五个币种对比。 |
 | 作者 | 当前为 GitHub 用户名 zhu-2588，提交前请核实与实际入驻主体一致。修改后需重新打包。 |
 | 运行条件 | Python 3.9+、技能脚本执行权限、HTTPS 出站访问。技能本身不收取费用。 |
@@ -83,4 +95,4 @@ python -m pip install PyYAML
 python build.py
 ```
 
-单元测试使用模拟数据，可离线执行。仅构建脚本依赖 PyYAML。它检查 WorkBuddy 必填元数据、中英文示例及目录结构，生成并回读校验 `dist/crypto-brief-1.2.0.zip`。压缩包只含技能定义与运行脚本。
+单元测试使用模拟数据，可离线执行。仅构建脚本依赖 PyYAML。它检查 WorkBuddy 必填元数据、中英文示例及目录结构，生成并回读校验 `dist/crypto-brief-1.2.1.zip`。压缩包只含技能定义与运行脚本。

@@ -11,8 +11,9 @@ FILES = ["SKILL.md", "scripts/brief.py"]
 
 
 def build():
-    payload = {f"{FOLDER.name}/{f}": (FOLDER / f).read_bytes().replace(b"\r\n", b"\n") for f in FILES}
-    start, header, body = payload["crypto-brief/SKILL.md"].decode("utf-8").split("---\n", 2)
+    # The update form checks for SKILL.md at the upload root.
+    payload = {f: (FOLDER / f).read_bytes().replace(b"\r\n", b"\n") for f in FILES}
+    start, header, body = payload["SKILL.md"].decode("utf-8").split("---\n", 2)
     meta = yaml.safe_load(header)
     required = ("name", "display_name", "display_name_en", "description",
                 "description_zh", "description_en", "author", "version")
@@ -36,7 +37,7 @@ def build():
             info.external_attr = 0o100644 << 16
             z.writestr(info, data, compress_type=ZIP_DEFLATED)
     with ZipFile(archive) as z:
-        if z.testzip() or z.namelist() != list(payload) or any(z.read(k) != v for k, v in payload.items()):
+        if z.testzip() or z.namelist() != FILES or any(z.read(k) != v for k, v in payload.items()):
             raise ValueError("ZIP verification failed")
     print(archive)
 

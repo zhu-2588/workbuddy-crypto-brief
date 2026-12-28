@@ -13,7 +13,7 @@ examples_en:
   - Show today's Bitcoin market brief.
   - How is SOL doing today?
   - Compare BTC, ETH and SOL in Beijing time.
-version: "1.2.0"
+version: "1.2.1"
 author: "zhu-2588"
 ---
 
