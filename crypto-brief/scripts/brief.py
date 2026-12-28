@@ -15,7 +15,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 BJ = timezone(timedelta(hours=8))
 DAY = 86_400_000
 HOUR = 3_600_000
-SOURCES = ("OKX", "Binance", "Bitstamp")
+VERSION = "1.2.0"
+HOST = "data-api.binance.vision"
+BASE = f"https://{HOST}/api/v3/"
 ALIASES = {"比特币": "BTC", "以太坊": "ETH", "索拉纳": "SOL", "狗狗币": "DOGE",
            "BITCOIN": "BTC", "ETHEREUM": "ETH", "SOLANA": "SOL", "DOGECOIN": "DOGE"}
 NAMES = {"BTC": "比特币（BTC）", "ETH": "以太坊（ETH）", "SOL": "SOL（Solana）",
@@ -35,14 +37,27 @@ class Inconsistent(MarketError):
     """Conflicting sources within a single snapshot invalidate its ticker."""
 
 
-def read_json(url):
-    req = Request(url, headers={"User-Agent": "WorkBuddy-Crypto-Brief/1.1",
+def request_json(url):
+    req = Request(url, headers={"User-Agent": f"WorkBuddy-Crypto-Brief/{VERSION}",
                                 "Accept": "application/json"})
-    with build_opener(NoRedirect()).open(req, timeout=5) as response:
+    with build_opener(NoRedirect()).open(req, timeout=9) as response:
         raw = response.read(524289)
         if len(raw) > 524288:
             raise MarketError("响应超出大小限制")
         return json.loads(raw)
+
+
+def read_json(url):
+    # A single retry for transient transport failures only.
+    try:
+        return request_json(url)
+    except (TimeoutError, socket.timeout, ConnectionResetError):
+        pass
+    except URLError as exc:
+        if not isinstance(exc.reason, (TimeoutError, socket.timeout, ConnectionResetError)):
+            raise
+    time.sleep(0.4)
+    return request_json(url)
 
 
 def symbol(text):
@@ -107,91 +122,26 @@ class Ticker:
         return midnight
 
 
-def ticker(code, source):
-    if source == "OKX":
-        pair = code + "-USDT"
-        base = "https://www.okx.com/api/v5/market/"
-        url = base + "ticker?instId=" + pair
-        bars = base + "candles?instId=" + pair + "&bar=1D&limit=2"
-        result = read_json(url)
-        if result["code"] != "0":
-            raise MarketError("无有效报价，请核对交易对")
-        t = result["data"][0]
-        if t["instType"] != "SPOT" or t["instId"] != pair:
-            raise MarketError("交易对不匹配")
-        ts, last = int(t["ts"]), number(t["last"])
-        prior, turnover = number(t["open24h"]), number(t["volCcy24h"], True)
-    elif source == "Binance":
-        pair = code + "USDT"
-        base = "https://api.binance.com/api/v3/"
-        url = base + "ticker/24hr?symbol=" + pair
-        bars = base + "klines?symbol=" + pair + "&interval=1d&timeZone=8&limit=2"
-        t = read_json(url)
-        if t["symbol"] != pair:
-            raise MarketError("交易对不匹配")
-        ts, last = int(t["closeTime"]), number(t["lastPrice"])
-        prior, turnover = number(t["openPrice"]), number(t["quoteVolume"], True)
-    else:
-        base = "https://www.bitstamp.net/api/v2/"
-        url = base + "ticker/"
-        bars = base + "ohlc/" + code.lower() + "usdt/?step=3600&limit=48"
-        # Unknown symbols can return the entire market list. Always match explicitly.
-        quotes = read_json(url)
-        if not isinstance(quotes, list):
-            raise MarketError("行情列表格式异常")
-        t = next((x for x in quotes if isinstance(x, dict) and x.get("market_type") == "SPOT"
-                  and x.get("pair") == code + "/USDT"), None)
-        if not t:
-            raise MarketError("未提供此 USDT 现货交易对")
-        ts, last = int(t["timestamp"]) * 1000, number(t["last"])
-        prior = number(t["open_24"])
-        turnover = number(t["volume"], True) * number(t["vwap"])
-    return Ticker(code, source, ts, last, prior, turnover, url, bars)
-
-
-def hourly_rows(result, tick, midnight):
-    data = result["data"]
-    if data["pair"] != tick.code + "/USDT":
-        raise Inconsistent("小时线交易对不匹配")
-    hours = {}
-    for row in data["ohlc"]:
-        stamp = int(row["timestamp"]) * 1000
-        if stamp in hours or stamp % HOUR:
-            raise MarketError("小时线时间重复或错位")
-        hours[stamp] = row
-
-    def aggregate(start, end):
-        group = [hours.get(stamp) for stamp in range(start, end, HOUR)]
-        if not group or None in group:
-            return None
-        candles = [tuple(number(row[k]) for k in ("open", "high", "low", "close"))
-                   for row in group]
-        if any(not l <= min(o, c) <= max(o, c) <= h for o, h, l, c in candles):
-            raise MarketError("小时线高低价异常")
-        return [start, candles[0][0], max(x[1] for x in candles),
-                min(x[2] for x in candles), candles[-1][3]]
-
-    today = aggregate(midnight, tick.ts + 1)
-    if not today:
-        raise MarketError("今日小时线不完整")
-    rows = {midnight: today}
-    yesterday = aggregate(midnight - DAY, midnight)
-    if yesterday:
-        rows[midnight - DAY] = yesterday
-    return rows
+def ticker(code):
+    pair = code + "USDT"
+    url = BASE + "ticker/24hr?symbol=" + pair
+    bars = BASE + "klines?symbol=" + pair + "&interval=1d&timeZone=8&limit=2"
+    t = read_json(url)
+    if t["symbol"] != pair:
+        raise MarketError("交易对不匹配")
+    ts, last = int(t["closeTime"]), number(t["lastPrice"])
+    prior, turnover = number(t["openPrice"]), number(t["quoteVolume"], True)
+    return Ticker(code, "Binance", ts, last, prior, turnover, url, bars)
 
 
 def complete(tick):
     result = read_json(tick.bars_url)
     midnight = tick.midnight()
-    if tick.source == "Bitstamp":
-        rows = hourly_rows(result, tick, midnight)
-    else:
-        if tick.source == "OKX":
-            if result["code"] != "0":
-                raise MarketError("无日线")
-            result = result["data"]
-        rows = {int(row[0]): row for row in result}
+    if not isinstance(result, list) or not all(isinstance(row, list) and len(row) >= 7 for row in result):
+        raise MarketError("日线格式异常")
+    rows = {int(row[0]): row for row in result}
+    if len(rows) != len(result) or any(int(row[6]) != start + DAY - 1 for start, row in rows.items()):
+        raise MarketError("日线周期或时间异常")
     if midnight not in rows:
         raise MarketError("缺少北京时间今日日线")
     opening, high, low, close = map(number, rows[midnight][1:5])
@@ -201,17 +151,11 @@ def complete(tick):
     if midnight - DAY in rows:
         prev = rows[midnight - DAY]
         h, l, c = map(number, prev[2:5])
-        if l <= c <= h and (tick.source != "OKX" or prev[8] == "1"):
+        if l <= c <= h:
             yesterday = (h, l, c)
     return Snapshot(tick.code, tick.source, datetime.fromtimestamp(tick.ts / 1000, BJ),
                     tick.last, opening, high, low, tick.prior, tick.turnover, yesterday,
                     tick.ticker_url, tick.bars_url)
-
-
-def snapshot(code, source):
-    tick = ticker(code, source)
-    tick.midnight()
-    return complete(tick)
 
 
 def diagnostic(exc):
@@ -240,44 +184,37 @@ def diagnostic(exc):
 
 
 class Incomplete(MarketError):
-    def __init__(self, reasons, usable):
-        super().__init__("，".join(reasons))
+    def __init__(self, reason, usable):
+        super().__init__(reason)
         self.usable = usable
 
 
 def query(code, diagnose=False):
-    reasons, partial = [], []
-    found = None
-    for source in SOURCES:
-        tick = None
-        stage = "报价"
-        try:
-            tick = ticker(code, source)
-            tick.midnight()
-            stage = "日线" if source != "Bitstamp" else "小时线"
-            quote = complete(tick)
-        except (OSError, HTTPException, KeyError, IndexError, TypeError, ValueError,
-                InvalidOperation, OverflowError) as exc:
-            reason = diagnostic(exc)
-            if stage != "报价" and not isinstance(exc, Inconsistent):
-                partial.append(tick)
-            reasons.append(f"{source} {stage}：{reason}")
-            if diagnose:
-                print(f"- {source} · {stage}：{reason}")
+    tick = None
+    stage = "报价"
+    start = time.monotonic()
+    try:
+        tick = ticker(code)
+        tick.midnight()
+        if diagnose:
+            print(f"- 24 小时报价通过（{time.monotonic()-start:.2f} 秒）")
+        stage = "北京时间日线"
+        start = time.monotonic()
+        quote = complete(tick)
+        if diagnose:
+            print(f"- 北京时间日线通过（{time.monotonic()-start:.2f} 秒）")
+        return quote
+    except (OSError, HTTPException, KeyError, IndexError, TypeError, ValueError,
+            InvalidOperation, OverflowError) as exc:
+        reason = f"{HOST} · {stage}：{diagnostic(exc)}"
+        if stage == "报价" or isinstance(exc, Inconsistent):
+            tick = None
         else:
-            if not diagnose:
-                return quote
-            print(f"- {source} · 报价和日内数据校验通过（{quote.moment:%H:%M:%S} 北京时间）")
-            found = found or quote
-    if found:
-        return found
-    for tick in partial:
-        try:
-            tick.midnight()
-        except MarketError:
-            continue
-        raise Incomplete(reasons, tick)
-    raise Incomplete(reasons, None)
+            try:
+                tick.midnight()
+            except MarketError:
+                tick = None
+        raise Incomplete(reason, tick) from exc
 
 
 def price(value):
@@ -294,11 +231,10 @@ def percent(n):
     return ("🟢 " if rounded > 0 else "🔴 ") + f"{rounded:+.2f}%"
 
 
-def amount(n, source=""):
-    prefix = "约 " if source == "Bitstamp" else ""
+def amount(n):
     for unit, suffix in ((100000000, " 亿"), (10000, " 万"), (1, "")):
         if n >= unit or unit == 1:
-            return f"{prefix}{n / unit:,.2f}{suffix} USDT"
+            return f"{n / unit:,.2f}{suffix} USDT"
 
 
 def levels(q):
@@ -325,9 +261,6 @@ def levels(q):
 
 
 def links(q):
-    if q.source == "Bitstamp":
-        return (f"[Bitstamp 现货]({q.ticker_url}) · [小时线]({q.bars_url})"
-                "（按北京时间汇总，24 小时成交额按成交量与加权均价估算）")
     return f"[{q.source} 现货]({q.ticker_url}) · [北京时间日线]({q.bars_url})"
 
 
@@ -340,7 +273,7 @@ def single(q):
            f"| 24 小时涨跌幅 | {percent(q.rolling)} |",
            f"| 今日开盘价 | {price(q.opening)} USDT |",
            f"| 今日最高价 | {price(q.high)} USDT |", f"| 今日最低价 | {price(q.low)} USDT |",
-           f"| 24 小时成交额（{q.source}） | {amount(q.turnover, q.source)} |", "", "### 短线走势", ""]
+           f"| 24 小时成交额（{q.source}） | {amount(q.turnover)} |", "", "### 短线走势", ""]
     if q.high == q.low:
         out.append("今日高低价相同，暂时看不出日内方向。")
     else:
@@ -374,7 +307,7 @@ def comparison(quotes):
            "|---|---:|---:|---:|---:|---:|---:|---|"]
     for q in quotes:
         out.append(f"| {q.code} | {price(q.last)} | {percent(q.today)} | {percent(q.rolling)} | "
-                   f"{price(q.opening)} | {price(q.low)} – {price(q.high)} | {amount(q.turnover, q.source)} "
+                   f"{price(q.opening)} | {price(q.low)} – {price(q.high)} | {amount(q.turnover)} "
                    f"| {q.moment:%Y-%m-%d %H:%M:%S} |")
     out.append("")
     out.extend(f"- {q.code} · {links(q)}" for q in quotes)
@@ -385,7 +318,7 @@ def main(args):
     diagnose = args[:1] == ["--check"]
     if diagnose:
         args = args[1:] or ["BTC"]
-        print("行情接口诊断 v1.1.0（在技能实际运行环境发起请求）")
+        print(f"行情接口诊断 v{VERSION} · {HOST}")
     if not 1 <= len(args) <= 5:
         print("请提供 1 至 5 个币种，例如 BTC ETH SOL。")
         return 2
@@ -413,8 +346,7 @@ def main(args):
                               f" · 24 小时涨跌 {change}。日内数据未通过核验，省略日内指标和参考位。")
             else:
                 errors.append(f"**{code}/USDT 暂无可核验的现货行情。**")
-            if not diagnose:
-                errors.append(str(exc))
+            errors.append(str(exc))
     if quotes and not diagnose:
         print(single(quotes[0]) if len(quotes) == 1 else comparison(quotes))
         print("\n*今日从北京时间零点起算。成交额仅代表对应平台。行情随时变化，不构成投资建议。*")
