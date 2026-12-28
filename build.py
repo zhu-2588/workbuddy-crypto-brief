@@ -7,7 +7,7 @@ import yaml  # Build only. The installed skill uses only the standard library.
 
 ROOT = Path(__file__).resolve().parent
 SKILL_NAME = "crypto-brief"
-RUNTIME = ["SKILL.md", "scripts/brief.py"]
+RUNTIME = ["SKILL.md", "scripts/brief.py", "scripts/market_card.py"]
 PROJECT = RUNTIME + ["README.md", "build.py", "tests/test_brief.py", ".gitignore", ".gitattributes"]
 
 

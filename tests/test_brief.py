@@ -1,6 +1,8 @@
 import io
 import sys
 import unittest
+import tempfile
+from xml.etree import ElementTree
 from contextlib import redirect_stdout
 from decimal import Decimal
 from pathlib import Path
@@ -8,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import brief
+import market_card
 
 
 class TestMarket(unittest.TestCase):
@@ -40,7 +43,7 @@ class TestMarket(unittest.TestCase):
             brief.query("SOL")
         self.assertEqual([c.args[0] for c in get.call_args_list], [
             "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=SOLUSDT",
-            "https://data-api.binance.vision/api/v3/klines?symbol=SOLUSDT&interval=1d&timeZone=8&limit=2"])
+            "https://data-api.binance.vision/api/v3/klines?symbol=SOLUSDT&interval=1d&timeZone=8&limit=31"])
 
     def test_stale_future_and_midnight(self):
         for delta in (181000, -31000, brief.DAY - 1000000):
@@ -145,6 +148,72 @@ class TestMarket(unittest.TestCase):
         self.assertIn("403", out.getvalue())
         self.assertIn("TLS", out.getvalue())
         self.assertNotIn("private", out.getvalue())
+
+    def hours(self, count):
+        return [[self.start + i*brief.HOUR, "100", "105", "88", "94", "1",
+                 self.start + (i+1)*brief.HOUR-1] for i in range(count)]
+
+    def test_minimum_card_and_snapshot(self):
+        q = self.fetch()
+        with patch("brief.read_json", return_value=self.hours(1)):
+            url, candles = brief.hourly(q)
+        self.assertIn("interval=1h", url)
+        self.assertEqual(candles[-1][3], q.last)
+        svg = market_card.draw(q, candles, brief.price)
+        ElementTree.fromstring(svg)
+        self.assertIn("首个小时", svg)
+        self.assertIn(market_card.GREEN, svg)
+        self.assertIn(market_card.RED, svg)
+        self.assertNotIn("NaN", svg)
+
+    def test_missing_or_duplicate_hour(self):
+        self.ticker["closeTime"] += brief.HOUR
+        self.clock.return_value += 3600
+        q = self.fetch()
+        for series in (self.hours(1), self.hours(1)*2, []):
+            with patch("brief.read_json", return_value=series):
+                with self.assertRaises(brief.MarketError):
+                    brief.hourly(q)
+        with patch("brief.read_json", return_value=[]):
+            output = brief.illustrated(q)
+            self.assertIn("90.00 USDT", output)
+            self.assertIn("图表不可用", output)
+
+    def test_report_and_real_hour_count(self):
+        self.ticker["closeTime"] += 23 * brief.HOUR
+        self.clock.return_value += 23*3600
+        for days in [7, 30]:
+            t = self.start - days * brief.DAY
+            self.bars.insert(0, [t, "95", "105", "88", "100", "1", t+brief.DAY-1])
+        q = self.fetch()
+        self.assertEqual(q.history, ((7, -10), (30, -10)))
+        ratio = {"symbol": "SOLBTC", "closeTime": self.ticker["closeTime"], "lastPrice": "0.00123"}
+        with tempfile.TemporaryDirectory() as d:
+            with patch("market_card.mkdtemp", return_value=d), patch("brief.read_json", side_effect=[self.hours(24), ratio]):
+                md = brief.illustrated(q)
+            svg = (Path(d)/"card.svg").read_text(encoding="utf8")
+            html = (Path(d)/"report.html").read_text(encoding="utf8")
+            ElementTree.fromstring(svg)
+            self.assertEqual(svg.count('class="pt"'), 24)
+            self.assertIn(svg, html)
+            self.assertIn("0.00123", md)
+            self.assertIn("SOLBTC", html)
+            self.assertIn("23:00", svg)
+            self.assertNotIn("<script", html)
+
+    def test_btc_pair_is_optional(self):
+        q = self.fetch()
+        with patch("brief.read_json", return_value={"symbol": "SOLBTC", "closeTime": self.now-61000}):
+            self.assertIsNone(brief.btc_ratio(q))
+        with patch("brief.read_json", return_value={"symbol": "ETHBTC"}):
+            self.assertIsNone(brief.btc_ratio(q))
+
+    def test_flat_or_small_values(self):
+        for v in ["0.000001234", "5", "123456.78"]:
+            n = Decimal(v)
+            ticks = market_card.axis([n, n])
+            self.assertLess(ticks[0], n)
+            self.assertGreater(ticks[-1], n)
 
 
 if __name__ == "__main__":

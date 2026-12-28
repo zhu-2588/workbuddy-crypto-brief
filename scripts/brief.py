@@ -15,7 +15,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 BJ = timezone(timedelta(hours=8))
 DAY = 86_400_000
 HOUR = 3_600_000
-VERSION = "1.2.3"
+VERSION = "1.3.0"
 HOST = "data-api.binance.vision"
 BASE = f"https://{HOST}/api/v3/"
 ALIASES = {"比特币": "BTC", "以太坊": "ETH", "索拉纳": "SOL", "狗狗币": "DOGE",
@@ -93,6 +93,8 @@ class Snapshot:
     yesterday: tuple
     ticker_url: str
     bars_url: str
+    rolling_range: tuple = ()
+    history: tuple = ()
 
     @property
     def today(self):
@@ -113,6 +115,7 @@ class Ticker:
     turnover: Decimal
     ticker_url: str
     bars_url: str
+    rolling_range: tuple = ()
 
     def midnight(self):
         now = int(time.time() * 1000)
@@ -125,13 +128,18 @@ class Ticker:
 def ticker(code):
     pair = code + "USDT"
     url = BASE + "ticker/24hr?symbol=" + pair
-    bars = BASE + "klines?symbol=" + pair + "&interval=1d&timeZone=8&limit=2"
+    bars = BASE + "klines?symbol=" + pair + "&interval=1d&timeZone=8&limit=31"
     t = read_json(url)
     if t["symbol"] != pair:
         raise MarketError("交易对不匹配")
     ts, last = int(t["closeTime"]), number(t["lastPrice"])
     prior, turnover = number(t["openPrice"]), number(t["quoteVolume"], True)
-    return Ticker(code, "Binance", ts, last, prior, turnover, url, bars)
+    bounds = ()
+    if t.get("lowPrice") and t.get("highPrice"):
+        low, high = number(t["lowPrice"]), number(t["highPrice"])
+        if low <= last <= high:
+            bounds = (low, high)
+    return Ticker(code, "Binance", ts, last, prior, turnover, url, bars, bounds)
 
 
 def complete(tick):
@@ -153,9 +161,16 @@ def complete(tick):
         h, l, c = map(number, prev[2:5])
         if l <= c <= h:
             yesterday = (h, l, c)
+    history = []
+    for days in (7, 30):
+        previous = rows.get(midnight - days * DAY)
+        if previous:
+            h, l, c = map(number, previous[2:5])
+            if l <= c <= h:
+                history.append((days, (tick.last / c - 1) * 100))
     return Snapshot(tick.code, tick.source, datetime.fromtimestamp(tick.ts / 1000, BJ),
                     tick.last, opening, high, low, tick.prior, tick.turnover, yesterday,
-                    tick.ticker_url, tick.bars_url)
+                    tick.ticker_url, tick.bars_url, tick.rolling_range, tuple(history))
 
 
 def diagnostic(exc):
@@ -228,7 +243,7 @@ def percent(n):
     rounded = n.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     if not rounded:
         return "0.00%"
-    return ("🟢 " if rounded > 0 else "🔴 ") + f"{rounded:+.2f}%"
+    return ("🔴 " if rounded > 0 else "🟢 ") + f"{rounded:+.2f}%"
 
 
 def amount(n):
@@ -314,7 +329,68 @@ def comparison(quotes):
     return "\n".join(out)
 
 
+def hourly(q):
+    url = BASE + f"klines?symbol={q.code}USDT&interval=1h&timeZone=8&limit=24"
+    midnight = int(q.moment.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()) * 1000
+    rows = read_json(url)
+    if not isinstance(rows, list):
+        raise MarketError("小时线格式异常")
+    points = {}
+    for row in rows:
+        start = int(row[0])
+        if not midnight <= start <= midnight + q.moment.hour * HOUR:
+            continue
+        if start % HOUR or int(row[6]) != start + HOUR - 1 or start in points:
+            raise MarketError("小时线时间错位或重复")
+        o, h, l, c = map(number, row[1:5])
+        if not l <= min(o, c) <= max(o, c) <= h:
+            raise MarketError("小时线高低价异常")
+        if start < midnight + q.moment.hour * HOUR and not q.low <= l <= h <= q.high:
+            raise MarketError("小时线与日线不一致")
+        points[start] = (o, h, l, c)
+    if len(points) != q.moment.hour + 1 or points[midnight][0] != q.opening:
+        raise MarketError("今日小时线不完整或开盘价不一致")
+    series = [points[t] for t in sorted(points)]
+    # The active candle can update between calls. Anchor all output to the ticker.
+    o, h, l, _ = series[-1]
+    if not q.low <= o <= q.high:
+        raise MarketError("最新小时开盘价与日线不一致")
+    series[-1] = (o, max(o, q.last, min(q.high, h)), min(o, q.last, max(q.low, l)), q.last)
+    return url, series
+
+
+def btc_ratio(q):
+    if q.code == "BTC":
+        return None
+    pair = q.code + "BTC"
+    t = read_json(BASE + "ticker/24hr?symbol=" + pair)
+    if t["symbol"] != pair or abs(int(t["closeTime"]) - q.moment.timestamp() * 1000) > 60000:
+        return None
+    return number(t["lastPrice"])
+
+
+def illustrated(q):
+    failures = (OSError, HTTPException, KeyError, IndexError, TypeError, ValueError,
+                InvalidOperation, OverflowError, ImportError)
+    try:
+        from market_card import report
+        url, candles = hourly(q)
+        try:
+            ratio = btc_ratio(q)
+        except failures:
+            ratio = None
+        return report(q, candles, ratio, url, price, amount, levels(q))
+    except failures as exc:
+        issue = diagnostic(exc)
+        if isinstance(exc, (ImportError, PermissionError)):
+            issue = "请检查图表脚本和工作目录写入权限"
+        return single(q) + f"\n\n图表不可用（{issue}），已保留可核验的文字行情。"
+
+
 def main(args):
+    card = args[:1] == ["--card"]
+    if card:
+        args = args[1:]
     diagnose = args[:1] == ["--check"]
     if diagnose:
         args = args[1:] or ["BTC"]
@@ -348,7 +424,10 @@ def main(args):
                 errors.append(f"**{code}/USDT 暂无可核验的现货行情。**")
             errors.append(str(exc))
     if quotes and not diagnose:
-        print(single(quotes[0]) if len(quotes) == 1 else comparison(quotes))
+        if len(quotes) == 1:
+            print(illustrated(quotes[0]) if card else single(quotes[0]))
+        else:
+            print(comparison(quotes))
         print("\n*今日从北京时间零点起算。成交额仅代表对应平台。行情随时变化，不构成投资建议。*")
     for error in errors:
         print("\n" + error)
