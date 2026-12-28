@@ -1,2 +1,4 @@
 * text=auto eol=lf
-*.zip binary
+/dist export-ignore
+*.zip export-ignore
+*.pyc export-ignore

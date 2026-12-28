@@ -1,14 +1,18 @@
 # 数字货币行情简报 · WorkBuddy
 
-**[下载完整项目 ZIP · v1.2.2](https://github.com/zhu-2588/workbuddy-crypto-brief/raw/refs/heads/main/dist/crypto-brief-1.2.2-full.zip)**　[下载 WorkBuddy 安装包](https://github.com/zhu-2588/workbuddy-crypto-brief/raw/refs/heads/main/dist/crypto-brief-1.2.2.zip)　[查看 SKILL.md](SKILL.md)
+**[下载完整项目 ZIP](https://github.com/zhu-2588/workbuddy-crypto-brief/archive/refs/heads/main.zip)**　[查看 SKILL.md](SKILL.md)　[查看行情脚本](scripts/brief.py)
 
 问「比特币今天的行情」，再发一句「SOL」，即可沿用同样格式查看另一个币种。问「对比 BTC、ETH 和 SOL」可得到同一张对比表，每行保留自己的报价时间和来源。
 
 单币简报先列价格、今日与过去 24 小时的涨跌幅、日内开高低和成交额，再说明价格在日内区间的位置，列出短线参考位及计算依据。仅用于数据观察，不提供交易执行、账户连接、收益承诺或个性化投资建议。
 
-## 从 GitHub 下载
+## 在 WorkBuddy 更新 Skill
 
-完整项目包包含全部 7 个源文件。解压后就能看到技能定义、行情脚本、说明、构建工具和测试。安装包只包含技能运行需要的前两个文件。两种 ZIP 都把 `SKILL.md` 放在压缩包根目录，行情功能相同。
+1. 点击上方下载链接或使用 GitHub 的 **Code → Download ZIP**。请解压到一个新建的空目录，避免混入旧版的 `dist/` 和历史压缩包。
+2. 若上次上传失败，点击「重新上传（清空）」。选择解压后的 `workbuddy-crypto-brief-main` 文件夹，确保打开该目录就能看到 `SKILL.md`。
+3. 页面若要求上传 ZIP，可将该目录里的文件和子目录一起压缩，保持 `SKILL.md` 位于压缩包第一层。上传内容中不应再有任何 ZIP 文件。
+
+主分支只包含以下 7 个 UTF-8 文本文件。技能运行依赖 `SKILL.md` 和 `scripts/brief.py`，其余文件用于说明、构建和测试。
 
 ```text
 SKILL.md
@@ -20,17 +24,9 @@ tests/test_brief.py
 .gitignore
 ```
 
-使用 GitHub 的 **Code → Download ZIP** 也能获取整个仓库。GitHub 自动加一层 `workbuddy-crypto-brief-main/`，解压后进入该目录即可找到 `SKILL.md`。其中 `dist/` 存放历次打包结果，完整项目包已排除这些重复的压缩文件。
-
-## 在 WorkBuddy 更新 Skill
-
-1. 如果提示“必须包含 SKILL.md 文件”，先点击“重新上传（清空）”。
-2. 上传页支持 ZIP 时，直接选择顶部下载的 `crypto-brief-1.2.2.zip`。已下载整个仓库时，可在 `dist/` 中找到同一个文件。
-3. 上传页要求选目录时，选择直接包含 `SKILL.md` 和 `scripts/` 的文件夹。检查文件树，确保 `SKILL.md` 在第一层。
-
 ## 本地试用
 
-1. 在 WorkBuddy 打开「专家·技能·连接器 → 技能 → 添加技能 → 上传技能」，选择安装包，安装后在「已安装」中检查。详见[官方导入说明](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market)。
+1. 在 WorkBuddy 打开「专家·技能·连接器 → 技能 → 添加技能 → 上传技能」，安装后在「已安装」中检查。详见[官方导入说明](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market)。
 2. 确保运行环境有 Python 3.9 或更高版本，允许执行技能脚本，且可依法访问公开数据源。无需额外 Python 包、API 密钥或交易账户。
 
 也可在项目根目录运行以下命令。macOS 或 Linux 可把 python 换成 python3。
@@ -55,7 +51,7 @@ python -X utf8 scripts/brief.py --check BTC
 
 ## 查不到行情时
 
-在 WorkBuddy 里说「诊断 BTC 行情接口」。确认输出开头标有 v1.2.2。诊断显示实际请求域名和耗时，依次校验报价与北京时间日线。报价请求失败时停止。每次网络操作超时设为 9 秒，超时或连接重置时最多重试一次。服务拒绝或限流时不重试。
+在 WorkBuddy 里说「诊断 BTC 行情接口」。确认输出开头标有 v1.2.3。诊断显示实际请求域名和耗时，依次校验报价与北京时间日线。报价请求失败时停止。每次网络操作超时设为 9 秒，超时或连接重置时最多重试一次。服务拒绝或限流时不重试。
 
 | 诊断结果 | 可以检查什么 |
 |---|---|
@@ -77,7 +73,7 @@ python -X utf8 scripts/brief.py --check BTC
 | 24 小时成交额 | 当前平台该现货交易对的计价币成交额，单位 USDT |
 | 时间 | 报价时间转为北京时间，超出 3 分钟、跨日或超前 30 秒的报价不采用 |
 
-v1.2.2 只使用 [Binance 官方只读行情 API](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md)，域名为 `data-api.binance.vision`。报价调用 `/api/v3/ticker/24hr`，日线调用 `/api/v3/klines`，使用 `interval=1d&timeZone=8&limit=2`。新版移除了旧版的三个请求域名。单一来源不可用时不向其他服务商发送请求。报价与日线分次读取，可能有短暂时间差。币种未上市、数据不一致、地区限制、限流、网络或本机时钟异常都可能导致查询失败。每次查询最多五个币种，失败项单独提示。
+v1.2.3 只使用 [Binance 官方只读行情 API](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md)，域名为 `data-api.binance.vision`。报价调用 `/api/v3/ticker/24hr`，日线调用 `/api/v3/klines`，使用 `interval=1d&timeZone=8&limit=2`。新版移除了旧版的三个请求域名。单一来源不可用时不向其他服务商发送请求。报价与日线分次读取，可能有短暂时间差。币种未上市、数据不一致、地区限制、限流、网络或本机时钟异常都可能导致查询失败。每次查询最多五个币种，失败项单独提示。
 
 设昨日最高、最低和收盘价为 H、L 和 C。经典枢轴点 P = (H + L + C) / 3。R1 = 2P − L，S1 = 2P − H，R2 = P + (H − L)，S2 = P − (H − L)。候选位还包括今日开盘价、最高价和最低价。按现价上下分组，每侧取最近的两个不重复价位，数据不足时少列。S1 等标签说明计算公式，若现价跌到 S1 下方，S1 会显示为上方压力参考。价位只描述相对位置，无法保证价格反转或突破。
 
@@ -87,7 +83,7 @@ v1.2.2 只使用 [Binance 官方只读行情 API](https://github.com/binance/bin
 
 | 提审项目 | 可供核对的内容 |
 |---|---|
-| 名称与版本 | 数字货币行情简报 · 1.2.2 |
+| 名称与版本 | 数字货币行情简报 · 1.2.3 |
 | 简介 | 输入币种，查看带时间和来源的 USDT 现货简报。分别展示北京时间今日涨跌和滚动 24 小时变化，支持最多五个币种对比。 |
 | 作者 | 当前为 GitHub 用户名 zhu-2588，提交前请核实与实际入驻主体一致。修改后需重新打包。 |
 | 运行条件 | Python 3.9+、技能脚本执行权限、HTTPS 出站访问。技能本身不收取费用。 |
@@ -104,4 +100,4 @@ python -m pip install PyYAML
 python build.py
 ```
 
-单元测试使用模拟数据，可离线执行。仅构建脚本依赖 PyYAML。它检查 WorkBuddy 必填元数据、中英文示例、脚本版本及目录结构，生成并回读校验 `dist/crypto-brief-1.2.2-full.zip` 和 `dist/crypto-brief-1.2.2.zip`。从完整项目包解压后可运行以上命令重建两个包。
+单元测试使用模拟数据，可离线执行。仅构建脚本依赖 PyYAML。它检查 WorkBuddy 必填元数据、中英文示例、脚本版本及目录结构，生成并回读校验 `dist/crypto-brief-1.2.3-full.zip` 和 `dist/crypto-brief-1.2.3.zip`。这两个 ZIP 仅在本地构建时生成，不提交到主分支。构建后如需上传，直接选择其中一个 ZIP，避免把含有 dist 目录的开发目录整体上传。
