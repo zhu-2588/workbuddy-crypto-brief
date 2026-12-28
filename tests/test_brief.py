@@ -81,10 +81,10 @@ class TestMarket(unittest.TestCase):
 
     def test_partial_failure_and_deduplication(self):
         out = io.StringIO()
-        with patch("brief.read_json", side_effect=self.okx + [TimeoutError()] * 2) as get:
+        with patch("brief.read_json", side_effect=self.okx + [TimeoutError()] * 3) as get:
             with redirect_stdout(out):
                 self.assertEqual(brief.main(["SOL", "sol", "BTC"]), 1)
-            self.assertEqual(get.call_count, 4)
+            self.assertEqual(get.call_count, 5)
         self.assertIn("90.00 USDT", out.getvalue())
         self.assertIn("BTC/USDT 暂无", out.getvalue())
 
@@ -94,6 +94,56 @@ class TestMarket(unittest.TestCase):
             self.assertEqual(brief.main(["BTC"]), 1)
         self.assertNotIn("当前价格", out.getvalue())
         self.assertNotIn("支撑", out.getvalue())
+
+    def test_two_sources_unreachable(self):
+        prices = [{"pair": "BTC/USD", "market_type": "SPOT"},
+                  {"pair": "BTC/USDT", "market_type": "SPOT", "timestamp": self.now // 1000,
+                   "last": "105", "open_24": "100", "vwap": "101.2", "volume": "2"}]
+        hours = [{"timestamp": self.start // 1000 + i*3600, "open": "100",
+                  "high": "110", "low": "97", "close": "105"} for i in range(-24, 1)]
+        data = {"data": {"pair": "BTC/USDT", "ohlc": hours}}
+        with patch("brief.read_json", side_effect=[TimeoutError(), TimeoutError(), prices, data]):
+            q = brief.query("BTC")
+            self.assertEqual((q.source, q.last, q.opening, q.rolling), ("Bitstamp", 105, 100, 5))
+            self.assertEqual(q.yesterday, (110, 97, 105))
+            self.assertIn("约 202.40", brief.single(q))
+        with patch("brief.read_json", return_value=prices):
+            with self.assertRaises(brief.MarketError):
+                brief.ticker("SOL", "Bitstamp")
+
+    def test_missing_hour(self):
+        tick = brief.Ticker("BTC", "Bitstamp", self.start + brief.HOUR, 1, 1, 1, "", "")
+        with self.assertRaises(brief.MarketError):
+            brief.hourly_rows({"data": {"pair": "BTC/USDT", "ohlc": []}}, tick, self.start)
+
+    def test_ticker_without_daily_bars(self):
+        out = io.StringIO()
+        with patch("brief.read_json", side_effect=[self.ticker, TimeoutError(), TimeoutError(), []]):
+            with redirect_stdout(out):
+                self.assertEqual(brief.main(["SOL"]), 1)
+        self.assertIn("90.00 USDT", out.getvalue())
+        self.assertIn("12.50%", out.getvalue())
+        self.assertNotIn("今日最高价", out.getvalue())
+        self.assertNotIn("支撑位", out.getvalue())
+
+    def test_no_conflicting_partial(self):
+        self.ticker["data"][0]["last"] = "106"
+        with patch("brief.read_json", side_effect=self.okx + [TimeoutError(), []]):
+            with self.assertRaises(brief.Incomplete) as reason:
+                brief.query("SOL")
+        self.assertIsNone(reason.exception.usable)
+
+    def test_diagnostics_without_raw_errors(self):
+        cases = [brief.URLError(brief.socket.gaierror("private")),
+                 brief.HTTPError("private", 403, "private", None, None),
+                 brief.URLError(brief.ssl.SSLError("private"))]
+        out = io.StringIO()
+        with patch("brief.read_json", side_effect=cases), redirect_stdout(out):
+            self.assertEqual(brief.main(["--check", "BTC"]), 1)
+        self.assertIn("DNS", out.getvalue())
+        self.assertIn("403", out.getvalue())
+        self.assertIn("TLS", out.getvalue())
+        self.assertNotIn("private", out.getvalue())
 
 
 if __name__ == "__main__":

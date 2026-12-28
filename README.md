@@ -1,6 +1,6 @@
 # 数字货币行情简报 · WorkBuddy
 
-[下载技能包 v1.0.0](https://github.com/zhu-2588/workbuddy-crypto-brief/raw/refs/heads/main/dist/crypto-brief-1.0.0.zip) · [技能定义](crypto-brief/SKILL.md) · [上架前核对清单](#上架前核对清单)
+[下载技能包 v1.1.0](https://github.com/zhu-2588/workbuddy-crypto-brief/raw/refs/heads/main/dist/crypto-brief-1.1.0.zip) · [技能定义](crypto-brief/SKILL.md) · [上架前核对清单](#上架前核对清单)
 
 问「比特币今天的行情」，再发一句「SOL」，即可沿用同样格式查看另一个币种。问「对比 BTC、ETH 和 SOL」可得到同一张对比表，每行保留自己的报价时间和来源。
 
@@ -17,7 +17,22 @@
 ```bash
 python -X utf8 crypto-brief/scripts/brief.py SOL
 python -X utf8 crypto-brief/scripts/brief.py BTC ETH SOL
+python -X utf8 crypto-brief/scripts/brief.py --check BTC
 ```
+
+## 查不到行情时
+
+在 WorkBuddy 里说「诊断 BTC 行情接口」。确认输出开头标有 v1.1.0。诊断依次检查三个来源，即使第一个成功也会继续。具体结果取决于运行脚本的设备及其网络，未验证中国大陆各运营商直连可用性。
+
+| 诊断结果 | 可以检查什么 |
+|---|---|
+| 脚本未执行 | 核对已启用的技能版本、Python 版本、脚本运行权限 |
+| DNS 失败、超时或权限不足 | 确认运行环境允许联网和访问相关域名，单凭超时无法确定原因 |
+| TLS 错误、时钟异常 | 核对系统时间和证书信任配置，保留 HTTPS 校验 |
+| HTTP 403、451 或 429 | 遵守服务的访问限制，限流时稍后重试 |
+| 未提供交易对 | 该来源没有对应 USDT 现货数据，不能用美元报价替代 |
+
+若日线请求失败且没有完整替代来源，脚本会尽可能保留有效的最新价和 24 小时变化。全部失败时不会显示缓存或虚构价格。退出码 0 表示每个币种至少有一份完整行情，1 表示有缺失，2 表示参数数量错误。
 
 ## 数据与计算
 
@@ -29,7 +44,7 @@ python -X utf8 crypto-brief/scripts/brief.py BTC ETH SOL
 | 24 小时成交额 | 当前平台该现货交易对的计价币成交额，单位 USDT |
 | 时间 | 报价时间转为北京时间，超出 3 分钟、跨日或超前 30 秒的报价不采用 |
 
-优先读取 [OKX 公开行情](https://www.okx.com/docs-v5/en/#order-book-trading-market-data)，失败时以 [Binance 现货数据](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints)整组替换。报价与日线分次读取，可能有短暂时间差。币种未上市、数据不一致、地区限制、限流、网络或本机时钟异常都可能导致查询失败。每次查询最多五个币种，失败项单独提示。
+优先读取 [OKX 公开行情](https://www.okx.com/docs-v5/en/#order-book-trading-market-data)，失败时依次尝试 [Binance 现货数据](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints) 和 [Bitstamp 公开行情](https://www.bitstamp.net/api/)。每条简报只使用一个来源。Bitstamp 只支持部分 USDT 交易对，按北京时间汇总完整小时线序列，成交额以成交量乘以加权平均价估算。报价与日线分次读取，可能有短暂时间差。币种未上市、数据不一致、地区限制、限流、网络或本机时钟异常都可能导致查询失败。每次查询最多五个币种，失败项单独提示。
 
 设昨日最高、最低和收盘价为 H、L 和 C。经典枢轴点 P = (H + L + C) / 3。R1 = 2P − L，S1 = 2P − H，R2 = P + (H − L)，S2 = P − (H − L)。候选位还包括今日开盘价、最高价和最低价。按现价上下分组，每侧取最近的两个不重复价位，数据不足时少列。S1 等标签说明计算公式，若现价跌到 S1 下方，S1 会显示为上方压力参考。价位只描述相对位置，无法保证价格反转或突破。
 
@@ -39,11 +54,11 @@ python -X utf8 crypto-brief/scripts/brief.py BTC ETH SOL
 
 | 提审项目 | 可供核对的内容 |
 |---|---|
-| 名称与版本 | 数字货币行情简报 · 1.0.0 |
+| 名称与版本 | 数字货币行情简报 · 1.1.0 |
 | 简介 | 输入币种，查看带时间和来源的 USDT 现货简报。分别展示北京时间今日涨跌和滚动 24 小时变化，支持最多五个币种对比。 |
 | 作者 | 当前为 GitHub 用户名 zhu-2588，提交前请核实与实际入驻主体一致。修改后需重新打包。 |
 | 运行条件 | Python 3.9+、技能脚本执行权限、HTTPS 出站访问。技能本身不收取费用。 |
-| 数据与权限 | 脚本向 www.okx.com 和备用 api.binance.com 发送交易对、日线周期等查询参数，服务方可见网络请求信息。脚本不上传原始对话、不读取钱包或账户、不写入用户文件。 |
+| 数据与权限 | 脚本向 www.okx.com 、api.binance.com 和 www.bitstamp.net 发送交易对、日线周期等查询参数，服务方可见网络请求信息。脚本不上传原始对话、不读取钱包或账户、不写入用户文件。 |
 | 测试方法 | 先问「比特币今天的行情」，追问「SOL」核对换币取数，再问「比较 BTC 和 ETH」。断网时应提示无法核验，不生成报价。 |
 
 参考[技能包结构](https://open.workbuddy.cn/docs/skill)、[开发者公约](https://open.workbuddy.cn/docs/developer-agreement)和[入驻与审核流程](https://open.workbuddy.cn/docs/what-is-open-platform)。客户端导入仅供本地使用。公开上架需要在开放平台另行完成资质认证、提交审核和发布。
@@ -56,4 +71,4 @@ python -m pip install PyYAML
 python build.py
 ```
 
-单元测试使用模拟数据，可离线执行。仅构建脚本依赖 PyYAML。它检查 WorkBuddy 必填元数据、中英文示例及目录结构，生成并回读校验 `dist/crypto-brief-1.0.0.zip`。压缩包只含技能定义与运行脚本。
+单元测试使用模拟数据，可离线执行。仅构建脚本依赖 PyYAML。它检查 WorkBuddy 必填元数据、中英文示例及目录结构，生成并回读校验 `dist/crypto-brief-1.1.0.zip`。压缩包只含技能定义与运行脚本。
